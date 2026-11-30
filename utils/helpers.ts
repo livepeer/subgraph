@@ -223,12 +223,16 @@ export function precisePercPoints(
   return _fracNum.times(PRECISE_PERC_DIVISOR).div(_fracDenom);
 }
 
+// Rounds twice, as PreciseMathUtils.percOf does: the fraction is rounded down
+// to 27 decimals before it is applied to the amount.
 export function precisePercOf(
   _baseAmount: BigInt,
   _fracNum: BigInt,
   _fracDenom: BigInt
 ): BigInt {
-  return _baseAmount.times(_fracNum).div(_fracDenom);
+  return _baseAmount
+    .times(precisePercPoints(_fracNum, _fracDenom))
+    .div(PRECISE_PERC_DIVISOR);
 }
 
 // Convert BigDecimal (in token units) back to raw BigInt (in wei)

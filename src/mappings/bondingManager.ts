@@ -856,6 +856,22 @@ export function earningsClaimed(event: EarningsClaimed): void {
     transcoder.save();
   }
 
+  // A claim moves lastClaimRound and bondedAmount (and, for a self-claim,
+  // shares), so it needs a snapshot of its own when it isn't followed by a
+  // bond, unbond or rebond, e.g. claimEarnings() or withdrawFees(). Without a
+  // delegate nothing was claimed.
+  if (event.params.delegate.toHex() != EMPTY_ADDRESS.toHex()) {
+    let snapshotId = event.params.delegator.toHex() + "-" + round.id;
+    let snapshot = new DelegatorSnapshot(snapshotId);
+    snapshot.delegator = event.params.delegator.toHex();
+    snapshot.delegate = event.params.delegate.toHex();
+    snapshot.bondedAmount = delegator.bondedAmount;
+    snapshot.shares = delegator.shares;
+    snapshot.round = round.id;
+    snapshot.timestamp = event.block.timestamp.toI32();
+    snapshot.save();
+  }
+
   createOrLoadTransactionFromEvent(event);
 
   let earningsClaimedEvent = new EarningsClaimedEvent(

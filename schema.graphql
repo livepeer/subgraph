@@ -112,7 +112,7 @@ type Transcoder @entity {
   rewardCaller: String
   "Days which the transcoder earned fees"
   transcoderDays: [TranscoderDay!]!
-  "Unclaimed orchestrator reward commission in wei. Includes both rewardCut commission and rewards earned on staked commission. Resets to zero on claim. Full pending stake = shares * crf / 10^27 + pendingRewardCommission"
+  "Unclaimed orchestrator reward commission in wei. Includes both rewardCut commission and rewards earned on staked commission. Resets to zero on claim. An orchestrator's full pending stake adds this to its stake as a delegator (see Delegator.shares)"
   pendingRewardCommission: BigInt!
   "Lifetime total orchestrator reward commission earned in wei. Never resets."
   lifetimeRewardCommission: BigInt!
@@ -223,14 +223,14 @@ type Delegator @entity {
   withdrawnFees: BigDecimal!
   "Amount of Livepeer Token the delegator has delegated"
   delegatedAmount: BigDecimal!
-  "Proportional claim on the orchestrator's pool (bondedAmount * 10^27 / crf[lastClaimRound]). Recomputed on bond, unbond, rebond and earnings claims; unchanged by an ordinary claim, but a self-claim adds the orchestrator's bonded commission."
+  "Proportional claim on the orchestrator's pool (bondedAmount * 10^27 / crf[lastClaimRound]). Recomputed on bond, unbond, rebond and earnings claims; unchanged by an ordinary claim, but a self-claim adds the orchestrator's bonded commission. stake = shares * crf / 10^27 is an approximation of the contract's pendingStake(): it differs by a few wei from rounding, and if the last claim came before the orchestrator's reward() call that round it also counts that round's reward, which the contract doesn't pay. For the exact value, use floor(bondedAmount * floor(crf[round] * 10^27 / crf[lastClaimRound]) / 10^27), with bondedAmount in wei and crf being each round's final factor."
   shares: BigInt!
   "Unbonding locks associated with the delegator"
   unbondingLocks: [UnbondingLock!] @derivedFrom(field: "delegator")
 }
 
 """
-Snapshot of a delegator's state as of the end of a round, enabling historical stake and reward computation via cumulative factors. Written on every state-changing event, but the ID is delegator + round, so several events in one round overwrite each other and only the round's final state is kept: this is per-round history, not per-event history
+Snapshot of a delegator's state as of the end of a round, enabling historical stake and reward computation via cumulative factors. Written on every bond, unbond, rebond and earnings claim, but the ID is delegator + round, so several events in one round overwrite each other and only the round's final state is kept: this is per-round history, not per-event history
 """
 type DelegatorSnapshot @entity {
   "Unique identifier: delegator address + round number"
@@ -241,7 +241,7 @@ type DelegatorSnapshot @entity {
   delegate: Transcoder
   "Bonded amount at the time of this snapshot"
   bondedAmount: BigDecimal!
-  "Proportional claim on the orchestrator's pool. stake = shares * crf[round] / 10^27"
+  "Proportional claim on the orchestrator's pool. stake = shares * crf[r] / 10^27 is an approximation (see Delegator.shares). Every claim writes a snapshot, so for the exact stake in a later round r, up to the next snapshot, use floor(bondedAmount * floor(crf[r] * 10^27 / crf[round]) / 10^27)"
   shares: BigInt!
   "Round when this snapshot was taken"
   round: Round!

@@ -144,8 +144,14 @@ export function winningTicketRedeemed(event: WinningTicketRedeemed): void {
   let pool = createOrLoadPool(round.id, event.params.recipient.toHex());
 
   // Read the round's earnings pool from the contract, which has already
-  // applied these fees. Its cumulativeFeeFactor is exact, including the
-  // contract's retroactive CRF estimate when round - 1 missed reward().
+  // applied these fees. A call sees the state at the end of the block, so only
+  // use values that later transactions in the block can't make wrong here:
+  // - totalStake is fixed for the round once set (stake changes apply to the
+  //   next round).
+  // - cumulativeFeeFactor is assigned, not added to, so the round's pool ends
+  //   up exact, including the contract's retroactive CRF estimate when
+  //   round - 1 missed reward().
+  // feeShare can change within the block, so it comes from indexed state.
   let bondingManager = BondingManager.bind(
     Address.fromString(getBondingManagerAddress())
   );
@@ -155,29 +161,33 @@ export function winningTicketRedeemed(event: WinningTicketRedeemed): void {
   );
 
   let totalStakeBI = convertFromDecimal(pool.totalStake);
-  let feeShare = pool.feeShare;
   // The pool is only initialized once the contract has credited fees or
   // stake for this round. A ticket that transferred nothing (sender's deposit
   // and reserve exhausted) still emits WinningTicketRedeemed but skips
   // updateTranscoderWithFees, leaving an all-zero pool, so ignore zeros.
   if (!onChainPool.reverted && onChainPool.value.value0.gt(ZERO_BI)) {
     totalStakeBI = onChainPool.value.value0;
-    feeShare = onChainPool.value.value2;
-    // Persist the contract's values so later handlers (e.g. reward) see them
+    // Persist the contract's value so later handlers (e.g. reward) see it
     pool.totalStake = convertToDecimal(totalStakeBI);
-    pool.rewardCut = onChainPool.value.value1;
-    pool.feeShare = feeShare;
   }
 
-  let delegatorsFees = percOf(paidWei, feeShare);
+  // The contract sets the pool's commission to the transcoder's current one
+  // when fees are credited before reward() is called this round; after that
+  // the commission stays as reward() set it.
+  let rewardCalledThisRound =
+    transcoder.lastRewardRound != null &&
+    transcoder.lastRewardRound! == round.id;
+  if (!rewardCalledThisRound && paidWei.gt(ZERO_BI)) {
+    pool.rewardCut = transcoder.rewardCut;
+    pool.feeShare = transcoder.feeShare;
+  }
+
+  let delegatorsFees = percOf(paidWei, pool.feeShare);
   let transcoderFeeCommission = paidWei.minus(delegatorsFees);
 
   // Fees earned by the transcoder's own staked commission, mirroring the
   // contract's transcoderRewardStakeFees. Until reward() is called this round
   // the contract uses cumulativeRewards (pendingRewardCommission here).
-  let rewardCalledThisRound =
-    transcoder.lastRewardRound != null &&
-    transcoder.lastRewardRound! == round.id;
   let activeCumulativeRewards = rewardCalledThisRound
     ? transcoder.activeCumulativeRewards
     : transcoder.pendingRewardCommission;
