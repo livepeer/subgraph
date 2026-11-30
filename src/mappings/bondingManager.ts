@@ -858,16 +858,19 @@ export function earningsClaimed(event: EarningsClaimed): void {
 
   // A claim moves lastClaimRound and bondedAmount (and, for a self-claim,
   // shares), so it needs a snapshot of its own when it isn't followed by a
-  // bond, unbond or rebond, e.g. claimEarnings() or withdrawFees(). Without a
+  // bond, unbond or rebond, e.g. claimEarnings() or withdrawFees(). Key it by the
+  // claim's end round, which is the round the bonded amount is measured at (the
+  // current contract always claims through the current round). Without a
   // delegate nothing was claimed.
   if (event.params.delegate.toHex() != EMPTY_ADDRESS.toHex()) {
-    let snapshotId = event.params.delegator.toHex() + "-" + round.id;
+    let snapshotId =
+      event.params.delegator.toHex() + "-" + event.params.endRound.toString();
     let snapshot = new DelegatorSnapshot(snapshotId);
     snapshot.delegator = event.params.delegator.toHex();
     snapshot.delegate = event.params.delegate.toHex();
     snapshot.bondedAmount = delegator.bondedAmount;
     snapshot.shares = delegator.shares;
-    snapshot.round = round.id;
+    snapshot.round = event.params.endRound.toString();
     snapshot.timestamp = event.block.timestamp.toI32();
     snapshot.save();
   }
